@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bloom in Particles</title>
+<meta name="description" content="An Interactive Generative Flower Experience — lily and tulip formed from thousands of glowing particles.">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    color-scheme: dark;
+    --bg:#080710;
+    --ink:#f6eef5;
+    --muted:rgba(246,238,245,.58);
+    --faint:rgba(246,238,245,.34);
+    --pink:#ff5c9e;
+    --magenta:#e91e7f;
+    --violet:#9d6bff;
+    --glass:rgba(18,14,32,.52);
+    --line:rgba(255,150,200,.22);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+    font-family:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif}
+  #stage{position:fixed;inset:0;touch-action:none;cursor:grab}
+  #stage:active{cursor:grabbing}
+  #stage canvas{display:block}
+  .vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
+    background:radial-gradient(ellipse 90% 75% at 50% 46%,transparent 55%,rgba(3,2,10,.55) 100%)}
+
+  .ui{position:fixed;z-index:5;pointer-events:none}
+  .ui button{pointer-events:auto}
+  .flower-switch{top:22px;right:24px;display:flex;align-items:center}
+  .switch{display:flex;border:1px solid var(--line);border-radius:999px;background:var(--glass);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden}
+  .switch button{appearance:none;border:0;background:transparent;color:var(--muted);
+    font:600 11px/1 "Inter",system-ui,sans-serif;letter-spacing:.22em;
+    padding:9px 15px 9px 18px;min-height:34px;cursor:pointer;transition:color .35s,background .35s}
+  .switch button.active{color:#fff;background:linear-gradient(120deg,rgba(233,30,127,.55),rgba(157,107,255,.45))}
+  .switch button:hover{color:#fff}
+
+  .bottom{left:0;right:0;bottom:0;padding:0 30px calc(20px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    display:flex;align-items:flex-end;gap:26px}
+  .progress-wrap{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center}
+  .segments{display:flex;gap:5px;width:min(560px,100%)}
+  .segments button{flex:1;appearance:none;border:0;background:transparent;cursor:pointer;
+    min-height:36px;padding:14px 0;display:flex;align-items:center}
+  .segments .track{position:relative;width:100%;height:3px;border-radius:3px;background:rgba(255,255,255,.13);overflow:hidden}
+  .segments .fill{position:absolute;inset:0;width:0%;border-radius:3px;
+    background:linear-gradient(90deg,var(--magenta),var(--pink),var(--violet))}
+  .segments button.done .fill{width:100%}
+  .segments button:hover .track{background:rgba(255,255,255,.28)}
+
+  .controls{display:flex;gap:6px}
+  .ctl{appearance:none;border:1px solid var(--line);background:var(--glass);color:var(--ink);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border-radius:999px;min-height:32px;padding:0 11px;cursor:pointer;
+    display:inline-flex;align-items:center;justify-content:center;gap:0;
+    transition:border-color .25s,background .25s,transform .15s}
+  .ctl:hover{border-color:rgba(255,150,200,.55);background:rgba(46,24,58,.65)}
+  .ctl:active{transform:scale(.96)}
+  .ctl svg{width:12px;height:12px;flex:none}
+
+  #err{position:fixed;z-index:50;left:50%;top:18px;transform:translateX(-50%);
+    max-width:min(92vw,560px);padding:12px 18px;border-radius:12px;display:none;
+    background:rgba(60,10,30,.92);border:1px solid rgba(255,120,170,.5);
+    font-size:13px;line-height:1.5;text-align:center}
+
+  @media (max-width:680px){
+    .flower-switch{top:16px;right:14px}
+    .switch button{padding:9px 12px 9px 14px;letter-spacing:.16em}
+    .bottom{padding-left:16px;padding-right:16px;gap:12px;flex-wrap:wrap}
+    .progress-wrap{order:-1;flex-basis:100%}
+    .controls{margin-left:auto}
+    .ctl{min-height:30px;padding:0 9px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .ctl{transition:none}
+  }
+</style>
+</head>
+<body>
+
+<div id="stage" aria-label="Interactive 3D particle flower. Drag to rotate, scroll or pinch to zoom, click the flower to burst it."></div>
+<div class="vignette"></div>
+<div id="err" role="alert"></div>
+
+<div class="ui flower-switch">
+  <div class="switch" role="group" aria-label="Current flower">
+    <button id="jumpLily" class="active" type="button">LILY</button>
+    <button id="jumpTulip" type="button">TULIP</button>
+  </div>
+</div>
+
+<div class="ui bottom">
+  <div class="progress-wrap">
+    <div class="segments" id="segments" role="group" aria-label="Animation stages"></div>
+  </div>
+
+  <div class="controls">
+    <button class="ctl" id="btnBurst" type="button" title="Burst the flower (B)" aria-label="Burst the flower">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/></svg>
+    </button>
+    <button class="ctl" id="btnSound" type="button" title="Toggle interaction sound" aria-label="Toggle interaction sound" aria-pressed="false">
+      <svg id="soundIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    <button class="ctl" id="btnPause" type="button" title="Pause / play (Space)" aria-label="Pause or play" aria-pressed="false">
+      <svg id="pauseIcon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+    </button>
+    <button class="ctl" id="btnReplay" type="button" title="Replay from the explosion (R)" aria-label="Replay from the explosion">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+    </button>
+  </div>
+</div>
+
+<script src="assets/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+
+/* =====================================================================
+   BLOOM IN PARTICLES
+   A lily and a tulip, both grown procedurally from one shared pool of
+   glowing particles. The same particles explode, gather into a lily,
+   bloom, dissolve, and re-gather into a tulip — forever.
+
+   Modules (plain objects/classes in one file, classic script):
+     FlowerGeometry      — parametric petal/stem/leaf sampling
+     ParticleSystem      — physics + GPU points rendering (BufferGeometry)
+     AnimationController — the looping stage timeline
+     InteractionController — orbit camera, pointer, buttons, keys
+   ===================================================================== */
+
+var errBox = document.getElementById('err');
+function showError(msg){
+  errBox.textContent = msg;
+  errBox.style.display = 'block';
+}
+window.addEventListener('error', function(e){
+  showError('Something interrupted the bloom: ' + (e.message || 'unknown error'));
+});
+if (typeof THREE === 'undefined'){
+  showError('The 3D engine failed to load. Please reopen the page.');
+  return;
+}
+
+var REDUCED = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function mulberry32(seed){
+  return function(){
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+var rand = mulberry32(20261213);
+function clamp(x,a,b){ return x<a?a:(x>b?b:x); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function easeInOut(t){ return t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+
+function gradient(stops, t, out){
+  if (t <= stops[0][0]){ out[0]=stops[0][1][0]; out[1]=stops[0][1][1]; out[2]=stops[0][1][2]; return out; }
+  for (var i=1;i<stops.length;i++){
+    if (t <= stops[i][0]){
+      var a=stops[i-1], b=stops[i], f=(t-a[0])/(b[0]-a[0]);
+      out[0]=lerp(a[1][0],b[1][0],f); out[1]=lerp(a[1][1],b[1][1],f); out[2]=lerp(a[1][2],b[1][2],f);
+      return out;
+    }
+  }
+  var last=stops[stops.length-1];
+  out[0]=last[1][0]; out[1]=last[1][1]; out[2]=last[1][2];
+  return out;
+}
+function hex(h){ return [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255]; }
+
+/* cubic bezier in the (radius, height) plane — the petal centreline */
+function bezier(p, t, out){
+  var mt=1-t;
+  var a=mt*mt*mt, b=3*mt*mt*t, c=3*mt*t*t, d=t*t*t;
+  out[0]=a*p[0][0]+b*p[1][0]+c*p[2][0]+d*p[3][0];
+  out[1]=a*p[0][1]+b*p[1][1]+c*p[2][1]+d*p[3][1];
+  out[2]=3*mt*mt*(p[1][0]-p[0][0])+6*mt*t*(p[2][0]-p[1][0])+3*t*t*(p[3][0]-p[2][0]);
+  out[3]=3*mt*mt*(p[1][1]-p[0][1])+6*mt*t*(p[2][1]-p[1][1])+3*t*t*(p[3][1]-p[2][1]);
+  return out;
+}
+
+/* =====================================================================
+   FlowerGeometry
+   Every particle owns shared parameters (part, u along the part,
+   v across it, petal index, randoms). Both flowers are sampled from
+   the SAME parameters, so particle #k is e.g. "petal 3, 70% along,
+   near the left edge" in the lily AND in the tulip. Morphing between
+   flowers is therefore organic, never a swap of objects.
+   Each flower is sampled twice — closed bud and fully open — and the
+   blooming animation interpolates between the two.
+   ===================================================================== */
+var FlowerGeometry = {
+  PETAL:0, CENTER:1, STEM:2, LEAF:3, AMBIENT:4,
+
+  makeParams: function(count){
+    var params = new Array(count);
+    var petalCounter=0, centerCounter=0, leafCounter=0;
+    for (var i=0;i<count;i++){
+      var r = rand(), part;
+      if      (r < 0.60) part = this.PETAL;
+      else if (r < 0.68) part = this.CENTER;
+      else if (r < 0.79) part = this.STEM;
+      else if (r < 0.94) part = this.LEAF;
+      else               part = this.AMBIENT;
+      var p = {
+        part: part,
+        u: Math.pow(rand(), 0.92),
+        v: rand()*2-1,
+        idx: 0,
+        r1: rand(), r2: rand(), r3: rand(),
+        phase: rand()*Math.PI*2
+      };
+      if (part === this.PETAL){
+        p.idx = petalCounter++ % 6;
+        if (p.r3 < 0.20) p.v = (p.v<0?-1:1) * (0.82 + 0.18*Math.abs(p.v));
+      } else if (part === this.CENTER){
+        p.idx = centerCounter++ % 7;
+      } else if (part === this.LEAF){
+        p.idx = leafCounter++;
+      }
+      params[i] = p;
+    }
+    for (var j=count-1;j>0;j--){
+      var k = Math.floor(rand()*(j+1)), tmp=params[j]; params[j]=params[k]; params[k]=tmp;
+    }
+    return params;
+  },
+
+  /* ---- LILY: six recurved tepals, trumpet throat, stamens, lance leaves ---- */
+  lily: function(params){
+    var n=params.length;
+    var closed=new Float32Array(n*3), open=new Float32Array(n*3), col=new Float32Array(n*3);
+    var headY=0.92, tmp=[0,0,0,0], c=[0,0,0];
+    var petalGrad=[[0,hex('#ffe0ae')],[0.30,hex('#ffb3d1')],[0.62,hex('#ff5c9e')],[0.88,hex('#e91e7f')],[1,hex('#a4136b')]];
+    var leafGrad =[[0,hex('#0f4023')],[0.55,hex('#1e7a44')],[1,hex('#4cc476')]];
+    var stemGrad =[[0,hex('#0c331c')],[1,hex('#2c8a4e')]];
+    var budCurve =[[0.10,0],[0.15,0.72],[0.27,1.38],[0.40,1.86]];
+    var openCurve=[[0.10,0],[0.19,0.62],[0.82,1.24],[1.64,0.60]];
+
+    for (var i=0;i<n;i++){
+      var p=params[i], i3=i*3;
+      if (p.part===this.PETAL){
+        var inner = (p.idx%2===1);
+        var scale = inner ? 0.93 : 1.0;
+        var ang = p.idx*Math.PI/3 + (p.r1-0.5)*0.05;
+        var ca=Math.cos(ang), sa=Math.sin(ang);
+        var halfW = 0.355*Math.pow(Math.sin(Math.PI*Math.pow(p.u,0.78)),0.85)*scale;
+        for (var s=0;s<2;s++){
+          bezier(s?openCurve:budCurve, p.u, tmp);
+          var rr=tmp[0]*scale, yy=tmp[1]*scale;
+          var tl=Math.hypot(tmp[2],tmp[3])||1;
+          var nr=-tmp[3]/tl, ny=tmp[2]/tl;
+          var cup=(p.v*p.v*0.32-0.05)*Math.sin(Math.PI*Math.min(p.u*1.15,1))
+                  + Math.sin(p.u*13+p.idx*2.1)*0.028*Math.pow(Math.abs(p.v),3);
+          var rad=rr+nr*cup, hgt=headY+yy+ny*cup;
+          var across=p.v*halfW;
+          var arr=s?open:closed;
+          arr[i3]  =ca*rad - sa*across;
+          arr[i3+1]=hgt;
+          arr[i3+2]=sa*rad + ca*across;
+        }
+        gradient(petalGrad, clamp(p.u*0.82+Math.abs(p.v)*0.30,0,1), c);
+        if (p.r2<0.07 && p.u<0.55){ c[0]*=0.62; c[1]*=0.30; c[2]*=0.55; }
+        if (Math.abs(p.v)>0.9){ c[0]=lerp(c[0],1,0.25); c[1]=lerp(c[1],0.75,0.25); c[2]=lerp(c[2],0.9,0.25); }
+      }
+      else if (p.part===this.CENTER){
+        var isPistil=(p.idx===6);
+        var fang=(p.idx%6)*Math.PI/3+Math.PI/6;
+        var fca=Math.cos(fang), fsa=Math.sin(fang);
+        var t=p.u, anther=!isPistil && t>0.80;
+        var oR=isPistil?0.20:0.88, oY=isPistil?1.08:0.92;
+        var cR=isPistil?0.05:0.16, cY=isPistil?1.30:1.22;
+        var bend=Math.sin(t*Math.PI*0.5);
+        var orr=lerp(0.05,oR,bend), oyy=headY+lerp(0.10,oY,t);
+        var crr=lerp(0.04,cR,bend), cyy=headY+lerp(0.10,cY,t);
+        if (anther){
+          var spread=(p.r1-0.5)*0.30;
+          orr+=(p.r2-0.5)*0.07; oyy+=(p.r3-0.5)*0.09;
+          open[i3]=fca*orr - fsa*spread; open[i3+1]=oyy; open[i3+2]=fsa*orr + fca*spread;
+          closed[i3]=fca*crr; closed[i3+1]=cyy; closed[i3+2]=fsa*crr;
+          c=hex(p.r2<0.5?'#ff9a3c':'#e06a1f');
+        } else {
+          open[i3]=fca*orr; open[i3+1]=oyy; open[i3+2]=fsa*orr;
+          closed[i3]=fca*crr; closed[i3+1]=cyy; closed[i3+2]=fsa*crr;
+          c=hex(isPistil?'#ffe9b8':'#f3e5c8');
+          if (isPistil && t>0.9) c=hex('#ffb3d1');
+        }
+      }
+      else if (p.part===this.STEM){
+        var st=p.u, sy=lerp(-2.35,headY+0.05,st);
+        var bendX=-0.20*Math.pow(1-st,2);
+        var th=p.r1*Math.PI*2, rad2=0.055*Math.sqrt(p.r2);
+        var sx=bendX+Math.cos(th)*rad2, sz=Math.sin(th)*rad2;
+        closed[i3]=open[i3]=sx; closed[i3+1]=open[i3+1]=sy; closed[i3+2]=open[i3+2]=sz;
+        gradient(stemGrad, st, c);
+        var hi=0.75+0.45*Math.max(0,Math.cos(th-0.7));
+        c[0]*=hi; c[1]*=hi; c[2]*=hi;
+      }
+      else if (p.part===this.LEAF){
+        var li=p.idx%3;
+        var baseY=[-1.55,-0.85,-0.15][li];
+        var lang=[0.15,3.0,5.9][li]+(p.r1-0.5)*0.2;
+        var lca=Math.cos(lang), lsa=Math.sin(lang);
+        var leafCurve=[[0.04,0],[0.55,0.34],[1.05,0.30],[1.52,-0.28]];
+        bezier(leafCurve,p.u,tmp);
+        var lHalf=0.20*Math.pow(Math.sin(Math.PI*Math.pow(p.u,0.8)),0.9);
+        var lcup=p.v*p.v*0.10*Math.sin(Math.PI*p.u);
+        var lrad=tmp[0], lh=baseY+tmp[1]+lcup, lac=p.v*lHalf;
+        closed[i3]=open[i3]=lca*lrad - lsa*lac;
+        closed[i3+1]=open[i3+1]=lh;
+        closed[i3+2]=open[i3+2]=lsa*lrad + lca*lac;
+        gradient(leafGrad,p.u,c);
+      }
+      else {
+        var th2=p.r1*Math.PI*2, ph=Math.acos(2*p.r2-1), rad3=1.95+p.r3*1.25;
+        closed[i3]=open[i3]=Math.sin(ph)*Math.cos(th2)*rad3;
+        closed[i3+1]=open[i3+1]=1.35+Math.cos(ph)*rad3*0.62;
+        closed[i3+2]=open[i3+2]=Math.sin(ph)*Math.sin(th2)*rad3;
+        c=hex(p.r3<0.6?'#ff8fc0':'#b18cff');
+      }
+      col[i3]=c[0]; col[i3+1]=c[1]; col[i3+2]=c[2];
+    }
+    return {closed:closed, open:open, color:col};
+  },
+
+  /* ---- TULIP: overlapping cup petals, clasping wavy leaves ---- */
+  tulip: function(params){
+    var n=params.length;
+    var closed=new Float32Array(n*3), open=new Float32Array(n*3), col=new Float32Array(n*3);
+    var headY=0.72, tmp=[0,0,0,0], c=[0,0,0];
+    var petalGrad=[[0,hex('#6d1b8f')],[0.32,hex('#c2187a')],[0.66,hex('#f23d8f')],[0.9,hex('#ff6fae')],[1,hex('#ffb3d1')]];
+    var leafGrad =[[0,hex('#0b3d2e')],[0.55,hex('#17754e')],[1,hex('#3fb873')]];
+    var stemGrad =[[0,hex('#0b3320')],[1,hex('#27854c')]];
+    var budCurve =[[0.15,0],[0.50,0.42],[0.57,1.12],[0.33,1.88]];
+    var openCurve=[[0.15,0],[0.58,0.42],[0.82,1.04],[0.94,1.64]];
+
+    for (var i=0;i<n;i++){
+      var p=params[i], i3=i*3;
+      if (p.part===this.PETAL){
+        var inner=(p.idx%2===1);
+        var scale=inner?0.90:1.0;
+        var baseAng=p.idx*Math.PI/3;
+        var halfAng=0.70*Math.pow(Math.sin(Math.PI*Math.pow(p.u,0.82)),0.6)+0.07;
+        var ang=baseAng+p.v*halfAng;
+        var ca=Math.cos(ang), sa=Math.sin(ang);
+        for (var s=0;s<2;s++){
+          bezier(s?openCurve:budCurve,p.u,tmp);
+          var rr=tmp[0]*scale+(inner?-0.055:0.03);
+          rr*=1-0.10*p.v*p.v;
+          rr+=0.026*Math.sin(p.v*9)*Math.sin(Math.PI*p.u);
+          rr+=Math.sin(p.u*11+p.idx*1.7)*0.02*Math.pow(Math.abs(p.v),3);
+          var arr=s?open:closed;
+          arr[i3]=ca*rr; arr[i3+1]=headY+tmp[1]*scale; arr[i3+2]=sa*rr;
+        }
+        gradient(petalGrad, clamp(p.u*0.88+Math.abs(p.v)*0.16,0,1), c);
+        var streak=0.88+0.20*Math.sin(p.v*7+p.idx);
+        c[0]*=streak; c[1]*=streak; c[2]*=streak;
+        if (Math.abs(p.v)>0.92){ c[0]=lerp(c[0],1,0.3); c[1]=lerp(c[1],0.8,0.3); c[2]=lerp(c[2],0.92,0.3); }
+      }
+      else if (p.part===this.CENTER){
+        var kind=p.r3;
+        if (kind<0.34){
+          var th=p.r1*Math.PI*2, rad=0.20*Math.sqrt(p.r2);
+          closed[i3]=open[i3]=Math.cos(th)*rad;
+          closed[i3+1]=open[i3+1]=headY+0.16+p.u*0.22;
+          closed[i3+2]=open[i3+2]=Math.sin(th)*rad;
+          c=hex('#2a0a33');
+        } else if (kind<0.82){
+          var fang=(p.idx%6)*Math.PI/3+0.3, fca=Math.cos(fang), fsa=Math.sin(fang);
+          var t=p.u, anther=t>0.62;
+          var rr2=lerp(0.06,0.24,t), yy=headY+lerp(0.14,0.66,t);
+          var jx=anther?(p.r1-0.5)*0.10:0, jy=anther?(p.r2-0.5)*0.12:0;
+          closed[i3]=open[i3]=fca*rr2+jx; closed[i3+1]=open[i3+1]=yy+jy; closed[i3+2]=open[i3+2]=fsa*rr2;
+          c=hex(anther?'#ffc93c':'#3a1030');
+        } else {
+          closed[i3]=open[i3]=(p.r1-0.5)*0.05;
+          closed[i3+1]=open[i3+1]=headY+0.14+p.u*0.78;
+          closed[i3+2]=open[i3+2]=(p.r2-0.5)*0.05;
+          c=hex(p.u>0.85?'#ffe9a8':'#b8e6a0');
+        }
+      }
+      else if (p.part===this.STEM){
+        var st=p.u, sy=lerp(-2.35,headY+0.05,st);
+        var bendX=0.13*Math.pow(1-st,2);
+        var th2=p.r1*Math.PI*2, rad2=0.075*Math.sqrt(p.r2);
+        closed[i3]=open[i3]=bendX+Math.cos(th2)*rad2;
+        closed[i3+1]=open[i3+1]=sy;
+        closed[i3+2]=open[i3+2]=Math.sin(th2)*rad2;
+        gradient(stemGrad,st,c);
+        var hi=0.75+0.45*Math.max(0,Math.cos(th2-0.7));
+        c[0]*=hi; c[1]*=hi; c[2]*=hi;
+      }
+      else if (p.part===this.LEAF){
+        var li=p.idx%2;
+        var lang=li? 2.85 : -0.35;
+        var lca=Math.cos(lang), lsa=Math.sin(lang);
+        var len=li?0.86:1.0;
+        var leafCurve=[[0.09,0],[0.42,0.95],[0.78,1.72],[1.30,2.18]];
+        bezier(leafCurve,p.u,tmp);
+        var lHalf=0.31*Math.pow(Math.sin(Math.PI*Math.pow(p.u,0.72)),0.85);
+        var wave=Math.sin(p.u*16+li*3)*0.05*Math.abs(p.v);
+        var fold=p.v*p.v*0.16*Math.sin(Math.PI*Math.min(p.u*1.2,1));
+        var lrad=(tmp[0]+fold)*len, lh=-2.32+tmp[1]*len+wave, lac=p.v*lHalf;
+        closed[i3]=open[i3]=lca*lrad - lsa*lac;
+        closed[i3+1]=open[i3+1]=lh;
+        closed[i3+2]=open[i3+2]=lsa*lrad + lca*lac;
+        gradient(leafGrad,p.u,c);
+      }
+      else {
+        var th3=p.r1*Math.PI*2, ph=Math.acos(2*p.r2-1), rad3=1.70+p.r3*1.15;
+        closed[i3]=open[i3]=Math.sin(ph)*Math.cos(th3)*rad3;
+        closed[i3+1]=open[i3+1]=1.30+Math.cos(ph)*rad3*0.62;
+        closed[i3+2]=open[i3+2]=Math.sin(ph)*Math.sin(th3)*rad3;
+        c=hex(p.r3<0.6?'#ff8fc0':'#b18cff');
+      }
+      col[i3]=c[0]; col[i3+1]=c[1]; col[i3+2]=c[2];
+    }
+    return {closed:closed, open:open, color:col};
+  }
+};
+
+/* =====================================================================
+   ParticleSystem — one BufferGeometry + Points, custom soft-round
+   shader, spring/attraction physics, explosion impulses, cursor
+   repulsion, and a ghost "trail" points cloud trailing velocity.
+   ===================================================================== */
+function pointsMaterial(alphaMul, sizeMul){
+  return new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    uniforms:{
+      uScale:{value:60}, uTime:{value:0},
+      uAlphaMul:{value:alphaMul}, uSizeMul:{value:sizeMul}, uGlow:{value:1}
+    },
+    vertexShader:[
+      'attribute float aSize; attribute float aAlpha; attribute float aPhase;',
+      'attribute vec3 aColor;',
+      'uniform float uScale; uniform float uTime; uniform float uSizeMul;',
+      'varying vec3 vColor; varying float vAlpha;',
+      'void main(){',
+      '  vColor = aColor;',
+      '  float pulse = 0.82 + 0.30*sin(uTime*1.7 + aPhase);',
+      '  vAlpha = aAlpha * pulse;',
+      '  vec4 mv = modelViewMatrix * vec4(position,1.0);',
+      '  gl_PointSize = clamp(aSize*uSizeMul*uScale/max(0.1,-mv.z), 1.0, 18.0);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader:[
+      'uniform float uAlphaMul; uniform float uGlow;',
+      'varying vec3 vColor; varying float vAlpha;',
+      'void main(){',
+      '  float d = length(gl_PointCoord - vec2(0.5));',
+      '  float disc = smoothstep(0.5, 0.04, d);',
+      '  float core = smoothstep(0.20, 0.0, d);',
+      '  vec3 col = vColor*uGlow + core*0.14*vColor;',
+      '  gl_FragColor = vec4(col, disc*vAlpha*uAlphaMul);',
+      '}'
+    ].join('\n')
+  });
+}
+
+var ParticleSystem = function(count){
+  this.count = count;
+  this.params = FlowerGeometry.makeParams(count);
+  this.lily  = FlowerGeometry.lily(this.params);
+  this.tulip = FlowerGeometry.tulip(this.params);
+
+  this.pos    = new Float32Array(count*3);
+  this.vel    = new Float32Array(count*3);
+  this.target = new Float32Array(count*3);
+  this.color  = new Float32Array(count*3);
+  this.trailPos = new Float32Array(count*3);
+  this.colorMix = 0;
+  this.colorMixShown = -1;
+
+  var sizes=new Float32Array(count), alphas=new Float32Array(count), phases=new Float32Array(count);
+  for (var i=0;i<count;i++){
+    var p=this.params[i];
+    phases[i]=p.phase;
+    if (p.part===FlowerGeometry.AMBIENT){ sizes[i]=1.1+p.r1*0.9; alphas[i]=0.11; }
+    else if (p.part===FlowerGeometry.CENTER){ sizes[i]=0.7+p.r1*0.55; alphas[i]=0.62; }
+    else if (p.part===FlowerGeometry.PETAL){ sizes[i]=0.8+p.r1*0.65; alphas[i]=0.44; }
+    else { sizes[i]=0.8+p.r1*0.6; alphas[i]=0.50; }
+  }
+  this.color.set(this.lily.color);
+
+  var geo=new THREE.BufferGeometry();
+  this.posAttr=new THREE.BufferAttribute(this.pos,3); this.posAttr.setUsage(THREE.DynamicDrawUsage);
+  this.colAttr=new THREE.BufferAttribute(this.color,3); this.colAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position',this.posAttr);
+  geo.setAttribute('aColor',this.colAttr);
+  geo.setAttribute('aSize',new THREE.BufferAttribute(sizes,1));
+  geo.setAttribute('aAlpha',new THREE.BufferAttribute(alphas,1));
+  geo.setAttribute('aPhase',new THREE.BufferAttribute(phases,1));
+  this.material=pointsMaterial(1,1);
+  this.points=new THREE.Points(geo,this.material);
+  this.points.frustumCulled=false;
+  this.geometry=geo;
+
+  var tGeo=new THREE.BufferGeometry();
+  this.trailAttr=new THREE.BufferAttribute(this.trailPos,3); this.trailAttr.setUsage(THREE.DynamicDrawUsage);
+  tGeo.setAttribute('position',this.trailAttr);
+  tGeo.setAttribute('aColor',this.colAttr);
+  tGeo.setAttribute('aSize',geo.getAttribute('aSize'));
+  tGeo.setAttribute('aAlpha',geo.getAttribute('aAlpha'));
+  tGeo.setAttribute('aPhase',geo.getAttribute('aPhase'));
+  this.trailMaterial=pointsMaterial(0.16,0.68);
+  this.trails=new THREE.Points(tGeo,this.trailMaterial);
+  this.trails.frustumCulled=false;
+  this.trailGeometry=tGeo;
+
+  this.drawCount=count;
+};
+
+ParticleSystem.prototype.setDrawCount=function(n){
+  this.drawCount=n;
+  this.geometry.setDrawRange(0,n);
+  this.trailGeometry.setDrawRange(0,n);
+};
+
+ParticleSystem.prototype.explode=function(cx,cy,cz,power,reseed){
+  var pos=this.pos, vel=this.vel;
+  for (var i=0;i<this.count;i++){
+    var i3=i*3, p=this.params[i];
+    if (reseed){
+      pos[i3]=cx+(rand()-0.5)*0.55; pos[i3+1]=cy+(rand()-0.5)*0.55; pos[i3+2]=cz+(rand()-0.5)*0.55;
+    }
+    var dx=pos[i3]-cx, dy=pos[i3+1]-cy, dz=pos[i3+2]-cz;
+    var len=Math.hypot(dx,dy,dz);
+    if (len<0.05){
+      var th=rand()*Math.PI*2, ph=Math.acos(2*rand()-1);
+      dx=Math.sin(ph)*Math.cos(th); dy=Math.cos(ph); dz=Math.sin(ph)*Math.sin(th); len=1;
+    }
+    var speed=power*(0.55+Math.pow(rand(),1.4)*1.25)*(p.part===FlowerGeometry.AMBIENT?0.45:1);
+    vel[i3]  =dx/len*speed - dz/len*speed*0.38 + (rand()-0.5)*0.7;
+    vel[i3+1]=dy/len*speed + power*0.34*rand();
+    vel[i3+2]=dz/len*speed + dx/len*speed*0.38 + (rand()-0.5)*0.7;
+  }
+};
+
+ParticleSystem.prototype.computeTarget=function(flower,bloom,time){
+  var src = flower==='tulip' ? this.tulip : this.lily;
+  var closed=src.closed, open=src.open, tgt=this.target;
+  var b=clamp(bloom,0,1.04);
+  for (var i=0;i<this.count;i++){
+    var i3=i*3, p=this.params[i];
+    var x=lerp(closed[i3],open[i3],b);
+    var y=lerp(closed[i3+1],open[i3+1],b);
+    var z=lerp(closed[i3+2],open[i3+2],b);
+    var swayAmt=clamp((y+2.35)/4.6,0,1);
+    x+=Math.sin(time*0.65+y*0.32)*0.055*swayAmt*swayAmt;
+    z+=Math.cos(time*0.5+y*0.27)*0.035*swayAmt*swayAmt;
+    if (p.part===FlowerGeometry.AMBIENT){
+      var rot=time*0.05*(p.r2<0.5?1:-1);
+      var cr=Math.cos(rot), sr=Math.sin(rot);
+      var nx=x*cr-z*sr; z=x*sr+z*cr; x=nx;
+      y+=Math.sin(time*0.8+p.phase)*0.07;
+    }
+    tgt[i3]=x; tgt[i3+1]=y; tgt[i3+2]=z;
+  }
+};
+
+ParticleSystem.prototype.step=function(dt,time,mode,pointerRay){
+  var pos=this.pos, vel=this.vel, tgt=this.target;
+  var spring = mode==='idle' ? 26 : 15;
+  var damp   = mode==='idle' ? 7.5 : 5.2;
+  var breathe= mode==='idle' ? 0.016 : 0.006;
+  var ro=null, rd=null;
+  if (pointerRay){ ro=pointerRay.origin; rd=pointerRay.direction; }
+
+  for (var i=0;i<this.count;i++){
+    var i3=i*3, p=this.params[i];
+    var x=pos[i3], y=pos[i3+1], z=pos[i3+2];
+    var ax=0, ay=0, az=0;
+
+    if (mode==='free'){
+      var drag=Math.exp(-dt*1.15);
+      vel[i3]*=drag; vel[i3+1]*=drag; vel[i3+2]*=drag;
+      ay+=0.55;
+      ax+=-z*0.22; az+=x*0.22;
+      ax+=Math.sin(y*1.8+time*1.4+p.phase)*0.55;
+      ay+=Math.cos(x*1.6+time*1.1+p.phase)*0.35;
+      az+=Math.sin(x*1.7-time*1.2+p.phase)*0.55;
+    } else {
+      var ox=Math.sin(time*1.3+p.phase)*breathe;
+      var oy=Math.cos(time*1.1+p.phase*1.7)*breathe;
+      var oz=Math.sin(time*0.9+p.phase*2.3)*breathe;
+      ax+=(tgt[i3]+ox-x)*spring - vel[i3]*damp;
+      ay+=(tgt[i3+1]+oy-y)*spring - vel[i3+1]*damp;
+      az+=(tgt[i3+2]+oz-z)*spring - vel[i3+2]*damp;
+      ax+=Math.sin(y*2.2+time*0.9+p.phase)*0.10;
+      ay+=Math.cos(x*2.0+time*0.8+p.phase)*0.07;
+    }
+
+    if (ro){
+      var px=x-ro.x, py=y-ro.y, pz=z-ro.z;
+      var along=px*rd.x+py*rd.y+pz*rd.z;
+      if (along>2 && along<16){
+        var qx=px-rd.x*along, qy=py-rd.y*along, qz=pz-rd.z*along;
+        var d2=qx*qx+qy*qy+qz*qz, R=1.05;
+        if (d2<R*R && d2>1e-6){
+          var d=Math.sqrt(d2), f=(1-d/R)*9.0/d;
+          ax+=qx*f; ay+=qy*f; az+=qz*f;
+        }
+      }
+    }
+
+    vel[i3]+=ax*dt; vel[i3+1]+=ay*dt; vel[i3+2]+=az*dt;
+    pos[i3]+=vel[i3]*dt; pos[i3+1]+=vel[i3+1]*dt; pos[i3+2]+=vel[i3+2]*dt;
+
+    this.trailPos[i3]  =pos[i3]  -vel[i3]*0.05;
+    this.trailPos[i3+1]=pos[i3+1]-vel[i3+1]*0.05;
+    this.trailPos[i3+2]=pos[i3+2]-vel[i3+2]*0.05;
+  }
+  this.posAttr.needsUpdate=true;
+  this.trailAttr.needsUpdate=true;
+
+  if (Math.abs(this.colorMix-this.colorMixShown)>0.002){
+    this.colorMixShown=this.colorMix;
+    var lc=this.lily.color, tc=this.tulip.color, m=this.colorMix;
+    for (var j=0;j<this.count*3;j++) this.color[j]=lerp(lc[j],tc[j],m);
+    this.colAttr.needsUpdate=true;
+  }
+};
+
+/* =====================================================================
+   AnimationController — looping stage timeline
+   ===================================================================== */
+var PHASES=[
+  {label:'Particle Explosion', flower:'lily',  mode:'free', dur:1.7, bloom:0.10, color:0, enter:'explode-reset'},
+  {label:'Lily Formation',     flower:'lily',  mode:'form', dur:2.5, bloom:0.12, color:0},
+  {label:'Lily Blooming',      flower:'lily',  mode:'form', dur:2.9, bloom:1.00, color:0, bloomFrom:0.12, chime:true},
+  {label:'Lily Idle',          flower:'lily',  mode:'idle', dur:3.8, bloom:1.00, color:0},
+  {label:'Particle Dissolution',flower:'lily', mode:'free', dur:1.9, bloom:1.00, color:0.45, enter:'dissolve'},
+  {label:'Tulip Formation',    flower:'tulip', mode:'form', dur:2.8, bloom:0.10, color:1},
+  {label:'Tulip Blooming',     flower:'tulip', mode:'form', dur:2.9, bloom:1.00, color:1, bloomFrom:0.10, chime:true},
+  {label:'Tulip Idle',         flower:'tulip', mode:'idle', dur:3.8, bloom:1.00, color:1},
+  {label:'Particle Dissolution',flower:'tulip',mode:'free', dur:1.9, bloom:1.00, color:0, enter:'dissolve'}
+];
+var TOTAL=PHASES.reduce(function(s,p){return s+p.dur;},0);
+var STARTS=[]; (function(){var acc=0; PHASES.forEach(function(p){STARTS.push(acc); acc+=p.dur;});})();
+
+var AnimationController=function(system,onPhase){
+  this.system=system; this.onPhase=onPhase;
+  this.time=0; this.phaseIndex=-1; this.paused=false;
+  this.burstUntil=-1;
+  this.burstFreeUntil=-1;
+  this.elapsed=0;
+  this.pointerRay=null;
+};
+AnimationController.prototype.phaseAt=function(t){
+  for (var i=PHASES.length-1;i>=0;i--) if (t>=STARTS[i]) return i;
+  return 0;
+};
+AnimationController.prototype.enterPhase=function(idx,viaLoop){
+  var ph=PHASES[idx];
+  if (ph.enter==='explode-reset'){
+    this.system.explode(0,0.55,0,REDUCED?1.6:3.1,!viaLoop);
+  } else if (ph.enter==='dissolve'){
+    this.system.explode(0,0.7,0,REDUCED?1.0:2.0,false);
+  }
+  if (this.onPhase) this.onPhase(idx,ph);
+};
+AnimationController.prototype.jumpTo=function(idx){
+  this.time=STARTS[idx]+0.001;
+  this.burstUntil=-1;
+  this.phaseIndex=idx;
+  this.enterPhase(idx,false);
+};
+AnimationController.prototype.replay=function(){
+  this.burstUntil=-1;
+  this.time=0; this.phaseIndex=0;
+  this.enterPhase(0,false);
+};
+AnimationController.prototype.burst=function(point){
+  this.system.explode(point.x,point.y,point.z,REDUCED?1.4:2.7,false);
+  this.burstFreeUntil=this.time+1.15;
+  this.burstUntil=this.time+2.8;
+};
+AnimationController.prototype.update=function(dt){
+  this.elapsed+=dt;
+  if (!this.paused){
+    this.time+=dt;
+    if (this.time>=TOTAL){
+      this.time-=TOTAL;
+      this.phaseIndex=0;
+      this.enterPhase(0,true);
+    } else {
+      var idx=this.phaseAt(this.time);
+      if (idx!==this.phaseIndex){
+        this.phaseIndex=idx;
+        this.enterPhase(idx,false);
+      }
+    }
+  }
+  var idx=this.phaseIndex<0?0:this.phaseIndex;
+  var ph=PHASES[idx];
+  var local=clamp((this.time-STARTS[idx])/ph.dur,0,1);
+  var bloom=ph.bloom;
+  if (ph.bloomFrom!==undefined) bloom=lerp(ph.bloomFrom,ph.bloom,easeInOut(local));
+  if (ph.mode==='idle' && !REDUCED) bloom=1+Math.sin(this.elapsed*0.7)*0.018;
+
+  var sys=this.system;
+  sys.colorMix += (ph.color-sys.colorMix)*Math.min(1,dt*1.6);
+
+  var mode=ph.mode;
+  if (this.time<this.burstUntil){
+    mode = this.time<this.burstFreeUntil ? 'free' : 'form';
+  }
+  if (!this.paused){
+    if (mode!=='free') sys.computeTarget(ph.flower,bloom,this.elapsed);
+    var sub=dt/2;
+    sys.step(sub,this.elapsed,mode,this.pointerRay);
+    sys.step(sub,this.elapsed,mode,this.pointerRay);
+  }
+  return {phase:ph,index:idx,progress:local,bloom:bloom};
+};
+
+/* =====================================================================
+   Scene setup
+   ===================================================================== */
+var container=document.getElementById('stage');
+var isMobile=Math.min(window.innerWidth,window.innerHeight)<680;
+var cores=navigator.hardwareConcurrency||4;
+var mem=navigator.deviceMemory||4;
+var PARTICLE_COUNT = isMobile ? 11000 : (cores>=8&&mem>=4 ? 18000 : 14000);
+if (REDUCED) PARTICLE_COUNT=Math.min(PARTICLE_COUNT,12000);
+
+var renderer;
+try{
+  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+}catch(e){
+  showError('WebGL is not available in this browser, so the particle flower cannot bloom here.');
+  return;
+}
+renderer.setClearColor(0x080710,1);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,isMobile?1.6:1.85));
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.12;
+container.appendChild(renderer.domElement);
+
+var scene=new THREE.Scene();
+scene.background=new THREE.Color(0x080710);
+var camera=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,0.1,80);
+
+function glowTexture(inner,outer){
+  var cv=document.createElement('canvas'); cv.width=cv.height=256;
+  var ctx=cv.getContext('2d');
+  var g=ctx.createRadialGradient(128,128,0,128,128,128);
+  g.addColorStop(0,inner); g.addColorStop(1,outer);
+  ctx.fillStyle=g; ctx.fillRect(0,0,256,256);
+  return new THREE.CanvasTexture(cv);
+}
+function addGlow(color,opacity,w,h,x,y,z,flat){
+  var mat=new THREE.MeshBasicMaterial({
+    map:glowTexture(color,'rgba(0,0,0,0)'),transparent:true,opacity:opacity,
+    blending:THREE.AdditiveBlending,depthWrite:false
+  });
+  var mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);
+  mesh.position.set(x,y,z);
+  if (flat) mesh.rotation.x=-Math.PI/2;
+  scene.add(mesh);
+  return mesh;
+}
+addGlow('rgba(120,40,160,0.85)',0.15,17,12,-2.6,1.6,-7.5,false);
+addGlow('rgba(200,30,110,0.80)',0.12,13,10, 3.0,0.4,-8.5,false);
+addGlow('rgba(255,80,160,0.90)',0.17,6.4,6.4,0,-2.42,0,true);
+
+(function(){
+  var n=750, pos=new Float32Array(n*3), col=new Float32Array(n*3);
+  var palette=[hex('#cbb8ff'),hex('#ffb3d1'),hex('#ffffff'),hex('#8f7bff')];
+  for (var i=0;i<n;i++){
+    var th=rand()*Math.PI*2, ph=Math.acos(2*rand()-1), r=15+rand()*17;
+    pos[i*3]=Math.sin(ph)*Math.cos(th)*r;
+    pos[i*3+1]=Math.cos(ph)*r*0.72;
+    pos[i*3+2]=Math.sin(ph)*Math.sin(th)*r-4;
+    var c=palette[Math.floor(rand()*palette.length)], dim=0.25+rand()*0.75;
+    col[i*3]=c[0]*dim; col[i*3+1]=c[1]*dim; col[i*3+2]=c[2]*dim;
+  }
+  var g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.BufferAttribute(col,3));
+  var m=new THREE.PointsMaterial({size:0.055,vertexColors:true,transparent:true,opacity:0.75,
+    depthWrite:false,blending:THREE.AdditiveBlending});
+  var stars=new THREE.Points(g,m);
+  stars.frustumCulled=false;
+  scene.add(stars);
+})();
+
+var SOFTWARE_GL=false;
+try{
+  var dbg=renderer.getContext().getExtension('WEBGL_debug_renderer_info');
+  var rname=dbg?String(renderer.getContext().getParameter(dbg.UNMASKED_RENDERER_WEBGL)):'';
+  SOFTWARE_GL=/swiftshader|llvmpipe|software/i.test(rname);
+}catch(e){}
+if (SOFTWARE_GL) PARTICLE_COUNT=Math.min(PARTICLE_COUNT,9000);
+var system=new ParticleSystem(PARTICLE_COUNT);
+var flowerGroup=new THREE.Group();
+flowerGroup.add(system.trails);
+flowerGroup.add(system.points);
+scene.add(flowerGroup);
+
+var composer=null;
+try{
+  if (!SOFTWARE_GL && THREE.EffectComposer && THREE.UnrealBloomPass){
+    composer=new THREE.EffectComposer(renderer);
+    composer.addPass(new THREE.RenderPass(scene,camera));
+    var bloomPass=new THREE.UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth/2,window.innerHeight/2),0.38,0.55,0.28);
+    composer.addPass(bloomPass);
+    if (THREE.OutputPass) composer.addPass(new THREE.OutputPass());
+  }
+}catch(e){ composer=null; }
+
+/* =====================================================================
+   InteractionController — OrbitControls camera + pointer + UI
+   ===================================================================== */
+var controls=null;
+var HOME={pos:new THREE.Vector3(1.6,0.85,8.4),target:new THREE.Vector3(0,0.12,0)};
+function frameCamera(){
+  var aspect=window.innerWidth/window.innerHeight;
+  camera.aspect=aspect;
+  camera.fov=aspect<0.75?57:(aspect<1.15?48:42);
+  var dist=aspect<0.75?7.7:8.0;
+  var dir=HOME.pos.clone().sub(HOME.target).normalize();
+  HOME.pos.copy(HOME.target).add(dir.multiplyScalar(dist));
+  camera.updateProjectionMatrix();
+}
+frameCamera();
+camera.position.copy(HOME.pos);
+
+if (THREE.OrbitControls){
+  controls=new THREE.OrbitControls(camera,renderer.domElement);
+  controls.target.copy(HOME.target);
+  controls.enableDamping=true; controls.dampingFactor=0.06;
+  controls.enablePan=false;
+  controls.minDistance=3.4; controls.maxDistance=16;
+  controls.minPolarAngle=0.18; controls.maxPolarAngle=Math.PI-0.35;
+  controls.autoRotate=!REDUCED; controls.autoRotateSpeed=0.55;
+  controls.update();
+  controls.saveState();
+}
+var lastInteract=performance.now();
+function noteInteract(){
+  lastInteract=performance.now();
+  if (controls) controls.autoRotate=false;
+}
+
+var Sound={
+  enabled:false, ctx:null,
+  toggle:function(){
+    this.enabled=!this.enabled;
+    if (this.enabled && !this.ctx){
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if (AC) this.ctx=new AC();
+    }
+    if (this.ctx && this.ctx.state==='suspended') this.ctx.resume();
+    return this.enabled;
+  },
+  chime:function(notes){
+    if (!this.enabled || !this.ctx) return;
+    var ctx=this.ctx, t0=ctx.currentTime;
+    notes.forEach(function(freq,i){
+      var osc=ctx.createOscillator(), gain=ctx.createGain();
+      osc.type='sine'; osc.frequency.value=freq;
+      var t=t0+i*0.09;
+      gain.gain.setValueAtTime(0,t);
+      gain.gain.linearRampToValueAtTime(0.055,t+0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001,t+1.15);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(t); osc.stop(t+1.25);
+    });
+  }
+};
+
+var jumpLily=document.getElementById('jumpLily');
+var jumpTulip=document.getElementById('jumpTulip');
+
+var segWrap=document.getElementById('segments');
+var segButtons=PHASES.map(function(ph,i){
+  var b=document.createElement('button');
+  b.type='button'; b.title=ph.label; b.setAttribute('aria-label','Jump to '+ph.label);
+  b.innerHTML='<span class="track"><span class="fill"></span></span>';
+  b.addEventListener('click',function(){ noteInteract(); controller.jumpTo(i); });
+  segWrap.appendChild(b);
+  return b;
+});
+
+var controller=new AnimationController(system,function(idx,ph){
+  jumpLily.classList.toggle('active',ph.flower==='lily');
+  jumpTulip.classList.toggle('active',ph.flower==='tulip');
+  segButtons.forEach(function(b,i){
+    b.classList.toggle('done',i<idx);
+    if (i!==idx) b.querySelector('.fill').style.width=(i<idx?'100%':'0%');
+  });
+  if (ph.chime) Sound.chime(ph.flower==='lily'?[659.25,880,1318.5]:[587.33,783.99,1174.7]);
+});
+
+jumpLily.addEventListener('click',function(){ noteInteract(); controller.jumpTo(2); });
+jumpTulip.addEventListener('click',function(){ noteInteract(); controller.jumpTo(6); });
+document.getElementById('btnReplay').addEventListener('click',function(){
+  noteInteract(); controller.replay(); Sound.chime([523.25,783.99,1046.5]);
+});
+document.getElementById('btnBurst').addEventListener('click',function(){
+  noteInteract(); controller.burst(new THREE.Vector3(0,0.8,0));
+  Sound.chime([1046.5,1568,2093]);
+});
+var pauseBtn=document.getElementById('btnPause');
+var pauseIcon=document.getElementById('pauseIcon');
+function setPaused(v){
+  controller.paused=v;
+  pauseBtn.setAttribute('aria-pressed',v?'true':'false');
+  pauseIcon.innerHTML=v?'<path d="M7 4.5v15l13-7.5z"/>'
+                       :'<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>';
+}
+pauseBtn.addEventListener('click',function(){ noteInteract(); setPaused(!controller.paused); });
+var soundBtn=document.getElementById('btnSound');
+var soundIcon=document.getElementById('soundIcon');
+var SOUND_ON='<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>';
+var SOUND_OFF='<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>';
+soundBtn.addEventListener('click',function(){
+  noteInteract();
+  var on=Sound.toggle();
+  soundBtn.setAttribute('aria-pressed',on?'true':'false');
+  soundIcon.innerHTML=on?SOUND_ON:SOUND_OFF;
+  if (on) Sound.chime([880,1318.5]);
+});
+
+var raycaster=new THREE.Raycaster();
+var pointerNDC=new THREE.Vector2(-10,-10);
+var downInfo=null;
+var el=renderer.domElement;
+el.addEventListener('pointermove',function(e){
+  pointerNDC.x=(e.clientX/window.innerWidth)*2-1;
+  pointerNDC.y=-(e.clientY/window.innerHeight)*2+1;
+});
+el.addEventListener('pointerleave',function(){ pointerNDC.set(-10,-10); });
+el.addEventListener('pointerdown',function(e){
+  downInfo={x:e.clientX,y:e.clientY,t:performance.now()};
+  noteInteract();
+});
+el.addEventListener('pointerup',function(e){
+  if (!downInfo) return;
+  var moved=Math.hypot(e.clientX-downInfo.x,e.clientY-downInfo.y);
+  var dtMs=performance.now()-downInfo.t;
+  downInfo=null;
+  if (moved<7 && dtMs<350){
+    pointerNDC.x=(e.clientX/window.innerWidth)*2-1;
+    pointerNDC.y=-(e.clientY/window.innerHeight)*2+1;
+    raycaster.setFromCamera(pointerNDC,camera);
+    var plane=new THREE.Plane();
+    plane.setFromNormalAndCoplanarPoint(
+      camera.getWorldDirection(new THREE.Vector3()).negate(),
+      new THREE.Vector3(0,0.7,0));
+    var hit=new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(plane,hit)){
+      hit.x=clamp(hit.x,-2.2,2.2); hit.y=clamp(hit.y,-1.6,2.8); hit.z=clamp(hit.z,-1.4,1.4);
+      controller.burst(hit);
+      Sound.chime([1046.5,1568,2093]);
+    }
+  }
+});
+el.addEventListener('dblclick',function(){
+  noteInteract();
+  if (controls){ controls.reset(); }
+  else { camera.position.copy(HOME.pos); camera.lookAt(HOME.target); }
+});
+el.addEventListener('wheel',noteInteract,{passive:true});
+el.addEventListener('touchstart',noteInteract,{passive:true});
+
+window.addEventListener('keydown',function(e){
+  if (e.code==='Space'){ e.preventDefault(); setPaused(!controller.paused); }
+  else if (e.key==='r'||e.key==='R') controller.replay();
+  else if (e.key==='b'||e.key==='B') controller.burst(new THREE.Vector3(0,0.8,0));
+  else if (e.key==='l'||e.key==='L') controller.jumpTo(2);
+  else if (e.key==='t'||e.key==='T') controller.jumpTo(6);
+});
+
+function onResize(){
+  var w=window.innerWidth,h=window.innerHeight;
+  renderer.setSize(w,h);
+  if (composer) composer.setSize(w,h);
+  frameCamera();
+  var scale=h*renderer.getPixelRatio()*0.033;
+  system.material.uniforms.uScale.value=scale;
+  system.trailMaterial.uniforms.uScale.value=scale;
+}
+window.addEventListener('resize',onResize);
+onResize();
+
+var frameMsAvg=16, slowFrames=0, qualityStep=0;
+function adaptQuality(dtMs){
+  frameMsAvg=frameMsAvg*0.95+dtMs*0.05;
+  if (frameMsAvg>40 && qualityStep<2){
+    if (++slowFrames>40){
+      slowFrames=0; qualityStep++;
+      var n=Math.max(6000,Math.floor(PARTICLE_COUNT*(qualityStep===1?0.68:0.46)));
+      system.setDrawCount(n);
+      if (qualityStep===2 && composer) composer=null;
+    }
+  } else slowFrames=0;
+}
+
+controller.replay();
+var lastT=performance.now();
+function animate(){
+  requestAnimationFrame(animate);
+  try{
+    var now=performance.now();
+    var dtMs=now-lastT; lastT=now;
+    var dt=clamp(dtMs/1000,0.001,0.033);
+    adaptQuality(dtMs);
+
+    if (pointerNDC.x>-5){
+      raycaster.setFromCamera(pointerNDC,camera);
+      controller.pointerRay=raycaster.ray;
+    } else controller.pointerRay=null;
+
+    var state=controller.update(dt);
+
+    var fill=segButtons[state.index].querySelector('.fill');
+    if (fill) fill.style.width=(state.progress*100).toFixed(1)+'%';
+
+    var t=controller.elapsed;
+    flowerGroup.rotation.z=REDUCED?0:Math.sin(t*0.45)*0.022;
+    flowerGroup.position.y=REDUCED?0:Math.sin(t*0.8)*0.045;
+
+    var glow=state.phase.mode==='idle'?1.06:1.0;
+    system.material.uniforms.uTime.value=t;
+    system.material.uniforms.uGlow.value=glow;
+    system.trailMaterial.uniforms.uTime.value=t;
+
+    if (controls){
+      if (!REDUCED && now-lastInteract>5000) controls.autoRotate=true;
+      controls.update();
+    } else {
+      camera.lookAt(HOME.target);
+    }
+
+    if (composer) composer.render();
+    else renderer.render(scene,camera);
+  }catch(err){
+    showError('Rendering hiccup: '+(err && err.message ? err.message : err));
+  }
+}
+animate();
+})();
+</script>
+</body>
+</html>
